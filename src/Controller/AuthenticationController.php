@@ -1,63 +1,42 @@
 <?php
-/**
- * Created by PhpStorm.
- * User: mike
- * Date: 10/31/19
- * Time: 1:22 PM
- */
 
 namespace App\Controller;
 
-
 use App\Utils\Authenticator;
-use SimpleSAML_Auth_Simple;
-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use App\Utils\EntraLogin;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
-class AuthenticationController extends AbstractController
+class AuthenticationController
 {
-    private $parameterBag;
-
-    public function __construct(ParameterBagInterface $parameterBag) {
-        $this->parameterBag = $parameterBag;
-    }
-
-    #[Route("/authenticate", name:"authenticate")]
-    public function authenticateAction(Request $request)
+    #[Route('/authenticate', name: 'authenticate')]
+    public function authenticateAction(Request $request, Authenticator $authenticator, ParameterBagInterface $parameters): Response
     {
-        $adfsRequirement = $this->parameterBag->get('adfs_requirements');
-
-        // Forbidden by default
-        $returnCode = 403;
-
-        if($adfsRequirement['public']) {
-            $returnCode = 302;
-        } else {
-            $auth = new SimpleSAML_Auth_Simple('default-sp');
-            if ($auth->isAuthenticated()) {
-                if(Authenticator::isAllowed($auth->getAttributes(), $adfsRequirement)) {
-                    // The user is authenticated and needs to be redirected to the original URL
-                    $returnCode = 302;
-                }
-            } else {
-                $auth->requireAuth();
-                if ($auth->isAuthenticated()) {
-                    if(Authenticator::isAllowed($auth->getAttributes(), $adfsRequirement)) {
-                        // The user is now authenticated and needs to be redirected to the original URL
-                        $returnCode = 302;
-                    }
-                }
+        $url = $request->query->get('url', '');
+        if ($url !== '') {
+            // Only return to this site or the configured image service after signing in.
+            $localPath = str_starts_with($url, '/') && !str_starts_with($url, '//');
+            $localUrl = str_starts_with($url, $request->getSchemeAndHttpHost() . '/');
+            $images = rtrim($parameters->get('cantaloupe_url'), '/');
+            $imageUrl = $images !== '' && str_starts_with($url, $images . '/');
+            if (preg_match('/[\\\\\x00-\x20]/', $url) || !($localPath || $localUrl || $imageUrl)) {
+                return new Response('Invalid return URL.', 400);
             }
         }
 
-        if($returnCode == 302) {
-            $url = $request->query->get('url');
-            return new Response('You are being redirected back to ' . $url, 302, array('Location' => $url));
-        } else {
-            return new Response('Sorry, you are not allowed to access this document.', 403);
+        if ($response = $authenticator->check($request)) {
+            return $response;
         }
+
+        return $url === '' ? new Response('Authentication successful.') : new RedirectResponse($url);
+    }
+
+    #[Route('/authenticate/callback', name: 'entra_callback', methods: ['GET'])]
+    public function callback(Request $request, EntraLogin $entra): Response
+    {
+        return $entra->callback($request);
     }
 }

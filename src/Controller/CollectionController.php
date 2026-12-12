@@ -23,11 +23,10 @@ class CollectionController extends AbstractController
     }
 
     #[Route(path: '/iiif/{iiifVersion}/collection/top', name: 'collection', requirements: ['iiifVersion' => '2|3'])]
-    public function collectionAction(Request $request, $iiifVersion)
+    public function collectionAction(Request $request, Authenticator $authenticator, $iiifVersion)
     {
-        // Authenticate the user through the AD FS with SAML
-        if(!Authenticator::authenticate($this->parameterBag->get('adfs_requirements'))) {
-            return new Response('Sorry, you are not allowed to access this document.', 403);
+        if ($response = $authenticator->check($request)) {
+            return $response;
         } else {
             // Make sure the service URL name ends with a trailing slash
             $baseUrl = rtrim($this->parameterBag->get('service_url'), '/') . '/';

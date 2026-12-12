@@ -24,7 +24,8 @@
         "symfony/framework-bundle": "7.4.*",
         "symfony/runtime": "7.4.*",
         "symfony/twig-bundle": "7.4.*",
-        "symfony/yaml": "7.4.*"
+        "symfony/yaml": "7.4.*",
+        "thenetworg/oauth2-azure": "^2.2.6"
     },
     "config": {
         "allow-plugins": {

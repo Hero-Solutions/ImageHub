@@ -23,7 +23,7 @@ class TranscriptionController extends AbstractController
     }
 
     #[Route(path: '/iiif/{iiifVersion}/transcriptions/{manifestId}/{transcriptionId}.json', name: 'transcription', requirements: ['iiifVersion' => '2|3'])]
-    public function transcriptionAction(Request $request, $iiifVersion, $manifestId = '', $transcriptionId = '')
+    public function transcriptionAction(Request $request, Authenticator $authenticator, $iiifVersion, $manifestId = '', $transcriptionId = '')
     {
         // Make sure the service URL name ends with a trailing slash
         $baseUrl = rtrim($this->parameterBag->get('service_url'), '/') . '/';
@@ -42,41 +42,16 @@ class TranscriptionController extends AbstractController
                 return new Response('Sorry, the requested document does not exist.', 404);
             }
         } else {
-            $authenticated = true;
-            $whitelist = $this->parameterBag->get('authentication_whitelist');
-            $whitelisted = false;
-            if ($request->getClientIp() != null) {
-                if (in_array($request->getClientIp(), $whitelist)) {
-                    $whitelisted = true;
-                    $authenticated = true;
-                }
+            $data = json_decode($transcription->getData());
+            if ($response = $authenticator->checkDocument($request, $data)) {
+                return $response;
             }
 
-            $data = json_decode($transcription->getData());
-            if (!$whitelisted) {
-                if (property_exists($data, 'service')) {
-                    if (property_exists($data->{'service'}, '@id')) {
-                        if (strpos($data->{'service'}->{'@id'}, 'auth') > -1) {
-                            $authenticated = false;
-                        }
-                    }
-                }
-            }
-            if (!$authenticated) {
-                // Authenticate the user through the AD FS with SAML
-                if (Authenticator::authenticate($this->parameterBag->get('adfs_requirements'))) {
-                    $authenticated = true;
-                }
-            }
-            if (!$authenticated) {
-                return new Response('Sorry, you are not allowed to access this document.');
-            } else {
-                $headers = array(
-                    'Content-Type' => 'application/json',
-                    'Access-Control-Allow-Origin' => '*'
-                );
-                return new Response(json_encode($data, JSON_PRETTY_PRINT + JSON_UNESCAPED_SLASHES + JSON_UNESCAPED_UNICODE), 200, $headers);
-            }
+            $headers = array(
+                'Content-Type' => 'application/json',
+                'Access-Control-Allow-Origin' => '*'
+            );
+            return new Response(json_encode($data, JSON_PRETTY_PRINT + JSON_UNESCAPED_SLASHES + JSON_UNESCAPED_UNICODE), 200, $headers);
         }
     }
 }
