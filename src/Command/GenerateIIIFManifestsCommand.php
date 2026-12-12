@@ -777,16 +777,7 @@ class GenerateIIIFManifestsCommand extends Command
                         $this->storeManifestAndThumbnail('placeholder_manifest', $resourceId, $data['related_resources'], $manifestId, $thumbnail, $data['file_checksum'], $iiifSortNumber);
                     }
 
-                    //Add to ResourceSpace metadata (if enabled)
-                    if($this->resourceSpaceManifestField !== '' && $oldManifestId !== $manifestId) {
-                        $result = $this->resourceSpace->updateField($resourceId, $this->resourceSpaceManifestField, $manifestId);
-                        if ($result !== 'true') {
-        //                    echo 'Error adding manifest URL to resource with id ' . $resourceId . ':' . PHP_EOL . $result . PHP_EOL;
-                            $this->logger->error('Error adding manifest URL to resource with id ' . $resourceId . ':' . PHP_EOL . $result);
-                        } else if ($this->verbose) {
-                            $this->logger->info('Added manifest URL to resource with id ' . $resourceId);
-                        }
-                    }
+                    $this->updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId);
 
                     if($this->createTopLevelCollection && $data['recommended_for_publication']) {
                         // Update the LIDO data to include the manifest and thumbnail
@@ -1451,16 +1442,7 @@ class GenerateIIIFManifestsCommand extends Command
                         $this->storeManifestAndThumbnail('placeholder_manifest', $resourceId, $relatedResources, $manifestId, $thumbnail, $fileChecksum, $iiifSortNumber);
                     }
 
-                    //Add to ResourceSpace metadata (if enabled)
-                    if ($this->resourceSpaceManifestField !== '' && $oldManifestId !== $manifestId) {
-                        $result = $this->resourceSpace->updateField($resourceId, $this->resourceSpaceManifestField, $manifestId);
-                        if ($result !== 'true') {
-    //                        echo 'Error adding manifest URL to resource with id ' . $resourceId . ':' . PHP_EOL . $result . PHP_EOL;
-                            $this->logger->error('Error adding manifest URL to resource with id ' . $resourceId . ':' . PHP_EOL . $result);
-                        } else if ($this->verbose) {
-                            $this->logger->info('Added manifest URL to resource with id ' . $resourceId);
-                        }
-                    }
+                    $this->updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId);
 
                     if($this->createTopLevelCollection && $recommendedForPublication) {
                         // Update the LIDO data to include the manifest, thumbnail and file checksum
@@ -1472,6 +1454,20 @@ class GenerateIIIFManifestsCommand extends Command
                     }
                 }
             }
+        }
+    }
+
+    private function updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId): void
+    {
+        if ($this->resourceSpace->readOnly || $this->resourceSpaceManifestField === '' || $oldManifestId === $manifestId) {
+            return;
+        }
+
+        $result = $this->resourceSpace->updateField($resourceId, $this->resourceSpaceManifestField, $manifestId);
+        if ($result !== 'true') {
+            $this->logger->error('Error adding manifest URL to resource with id ' . $resourceId . ':' . PHP_EOL . $result);
+        } elseif ($this->verbose) {
+            $this->logger->info('Added manifest URL to resource with id ' . $resourceId);
         }
     }
 

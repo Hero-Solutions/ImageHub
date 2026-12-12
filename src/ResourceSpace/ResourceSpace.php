@@ -7,16 +7,32 @@ use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 
 class ResourceSpace
 {
+    private const READ_FUNCTIONS = ['do_search', 'get_resource_field_data', 'get_resource_path'];
+
+    public readonly bool $readOnly;
     private string $apiUrl;
     private string $apiUsername;
     private string $apiKey;
 
     public function __construct(ParameterBagInterface $parameterBag)
     {
+        $readOnly = $parameterBag->has('resourcespace_read_only') ? $parameterBag->get('resourcespace_read_only') : false;
+        if (!is_bool($readOnly)) {
+            throw new \InvalidArgumentException('resourcespace_read_only must be a boolean.');
+        }
+        $this->readOnly = $readOnly;
+
         // Make sure the API URL does not end with a '?' character
         $this->apiUrl = rtrim($parameterBag->get('resourcespace_api_url'), '?');
         $this->apiUsername = $parameterBag->get('resourcespace_api_username');
         $this->apiKey = $parameterBag->get('resourcespace_api_key');
+    }
+
+    public function requireWriteAccess(): void
+    {
+        if ($this->readOnly) {
+            throw new \LogicException('ResourceSpace is configured as read-only.');
+        }
     }
 
     public function generateCreditLines($creditLineDefinition, $resourceSpaceData, &$datahubData): void
@@ -137,7 +153,9 @@ class ResourceSpace
 
     public function getResourcePath($ref, $extension): mixed
     {
-        $data = $this->doApiCall('get_resource_path&ref=' . $ref . '&getfilepath=0&generate=0&extension=' . $extension);
+        $data = $this->doApiCall('get_resource_path', [
+            'ref' => $ref, 'getfilepath' => 0, 'generate' => 0, 'extension' => $extension,
+        ]);
         return json_decode($data);
     }
 
@@ -182,7 +200,7 @@ class ResourceSpace
     public function getAllResources(): mixed
     {
         # We need to supply something to param1, otherwise ResourceSpace returns a 500 (it's become a mandatory argument)
-        $allResources = $this->doApiCall('do_search&search=' . urlencode("\'\'"));
+        $allResources = $this->doApiCall('do_search', ['search' => "\'\'"]);
 
         if ($allResources == 'Invalid signature') {
             echo 'Error: invalid ResourceSpace API key. Please paste the key found in the ResourceSpace user management into app/config/parameters.yml.' . PHP_EOL;
@@ -234,23 +252,29 @@ class ResourceSpace
 
     private function getResourceInfo($id): mixed
     {
-        $data = $this->doApiCall('get_resource_field_data&param1=' . $id);
+        $data = $this->doApiCall('get_resource_field_data', ['param1' => $id]);
         return json_decode($data, true);
     }
 
     public function updateField($id, $key, $value): string|false
     {
-        return $this->doApiCall('update_field&param1=' . $id . '&param2=' . $key . '&param3=' . urlencode($value));
+        return $this->doApiCall('update_field', ['param1' => $id, 'param2' => $key, 'param3' => (string) $value]);
     }
 
     public function createResource($file): string|false
     {
-        return $this->doApiCall('create_resource&param1=1&param2=0&param3=' . urlencode($file) . '&param4=0&param5=&param6=&param7=', 7200);
+        return $this->doApiCall('create_resource', [
+            'param1' => 1, 'param2' => 0, 'param3' => $file, 'param4' => 0, 'param5' => '', 'param6' => '', 'param7' => '',
+        ], 7200);
     }
 
-    private function doApiCall($query, $timeout = null): string|false
+    private function doApiCall(string $function, array $parameters, ?int $timeout = null): string|false
     {
-        $query = 'user=' . $this->apiUsername . '&function=' . $query;
+        if (!in_array($function, self::READ_FUNCTIONS, true)) {
+            $this->requireWriteAccess();
+        }
+        // Preserve the configured username verbatim, including existing URL encoding.
+        $query = 'user=' . $this->apiUsername . '&' . http_build_query(['function' => $function] + $parameters, '', '&');
         $url = $this->apiUrl . '?' . $query . '&sign=' . $this->getSign($query);
         if($timeout === null) {
             $data = file_get_contents($url);

@@ -40,6 +40,7 @@ class FtpToResourceSpaceCommand extends Command implements LoggerAwareInterface
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $this->resourceSpace = new ResourceSpace($this->parameterBag);
+        $this->resourceSpace->requireWriteAccess();
 
         $ftpFolder = $this->parameterBag->get('ftp_folder');
 

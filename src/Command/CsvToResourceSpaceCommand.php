@@ -33,6 +33,7 @@ class CsvToResourceSpaceCommand extends Command
         $csvFile = $input->getArgument('csv');
 
         $resourceSpace = new ResourceSpace($this->parameterBag);
+        $resourceSpace->requireWriteAccess();
 
         $csvData = $this->readRecordsFromCsv($csvFile);
 

@@ -984,6 +984,10 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
 
     function updateResourceSpaceFields($resourceId, $rsData, $dhData): void
     {
+        if ($this->resourceSpace->readOnly) {
+            return;
+        }
+
         $updatedFields = 0;
         foreach($dhData as $key => $value) {
             $update = false;
