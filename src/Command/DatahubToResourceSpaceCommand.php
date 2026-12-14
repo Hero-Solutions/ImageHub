@@ -418,7 +418,6 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
             // Sort by oldest > newest resources to generally improve sort orders in related resources
             ksort($rsIdsToInventoryNumbers);
 
-            $total = count($rsIdsToInventoryNumbers);
             $n = 0;
             foreach ($rsIdsToInventoryNumbers as $resourceId => $inventoryNumber) {
                 $potentialRelations = array();
@@ -560,10 +559,6 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
                 if($n % 20 == 0) {
                     $this->entityManager->flush();
                     $this->entityManager->clear();
-                }
-                if($this->verbose) {
-    //                echo 'At id ' . $resourceId . ' - ' . $n . '/' . $total . ' relations.' . PHP_EOL;
-                    $this->logger->info('At id ' . $resourceId . ' - ' . $n . '/' . $total . ' relations.');
                 }
             }
             $this->entityManager->flush();
