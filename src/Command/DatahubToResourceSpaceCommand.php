@@ -108,6 +108,13 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
 
         $this->publicUse = $this->parameterBag->get('public_use');
 
+        $requireGenerateIiifImage = $this->parameterBag->has('require_generateiiifimage')
+            ? $this->parameterBag->get('require_generateiiifimage')
+            : true;
+        if (!is_bool($requireGenerateIiifImage)) {
+            throw new \InvalidArgumentException('require_generateiiifimage must be a boolean.');
+        }
+
         $this->cantaloupeUrl = $this->parameterBag->get('cantaloupe_url');
         $curlOpts = $this->parameterBag->get('cantaloupe_curl_opts');
         $this->cantaloupeCurlOpts = array();
@@ -257,7 +264,7 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
             }
 
             $fileChecksum = $resource['file_checksum'];
-            if(array_key_exists('generateiiifimage', $rsData) && !empty($rsData['generateiiifimage'])) {
+            if (!$requireGenerateIiifImage || !empty($rsData['generateiiifimage'])) {
                 $fetchDimensions = true;
                 if (array_key_exists($resourceId, $this->imageDimensions)) {
                     $dimensions = $this->imageDimensions[$resourceId];
@@ -590,7 +597,7 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
             }
 
             $data = json_decode($jsonData);
-            if (empty($data)) {
+            if (empty($data->width) || empty($data->height)) {
                 if ($this->verbose) {
                     $this->logger->info('Error: Failed to retrieve image ' . $resourceId . ' from Cantaloupe.');
                 }

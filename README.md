@@ -302,16 +302,18 @@ bin/console app:datahub-to-resourcespace resource_id
 ```
 This will fetch the appropriate data from the Datahub and add it to the resource. It will also fetch data for any related resources and add it to those resources.
 
+By default, ImageHub requests dimensions from Cantaloupe only when the ResourceSpace field `generateiiifimage` is set and non-empty. For installations without that field, set `require_generateiiifimage: false` under `parameters` in `config/imagehub.yaml`. The public/private path and checksum checks still apply. Run the sync before generating manifests, which use the cached dimensions in `image_dimensions`.
+
 After this, the following command will be called, also with the resource ID as parameter:
 ```
 bin/console app:generate-iiif-manifests resource_id
 ```
 This will generate a IIIF manifest for the resource and any resources related to it, then store it in MySQL. The manifest can be accessed from a URL as such: https://<imagehub_url>/iiif/2/512/manifest.json, where '512' stands for the ID of the resource in ResourceSpace.
 
-To update the data and generate manifests for all resources you can run the above commands without arguments. This can be useful to perform a daily update through crontab:
+For a full update, run the sync first. On a new installation, check that `image_dimensions` contains records before generating manifests.
 ```
-bash /opt/imagehub/bin/console app:generate-iiif-manifests resource_id
-bash /opt/imagehub/bin/console app:datahub-to-resourcespace resource_id
+php /opt/imagehub/bin/console app:datahub-to-resourcespace
+php /opt/imagehub/bin/console app:generate-iiif-manifests
 ```
 
 The Imagehub also provides the appropriate logging. Logs are stored in var/logs/.
@@ -323,8 +325,8 @@ If you get any errors while uploading images, you may try the following:
 
 Execute the following command(s) from the command line to check for any errors:
 ```
-bin/console app:datahub-to-resourcespace resource_id -v
-bin/console app:generate-iiif-manifests resource_id -v
+bin/console app:datahub-to-resourcespace resource_id -vv
+bin/console app:generate-iiif-manifests resource_id -vv
 ```
 
 ## Front end development

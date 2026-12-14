@@ -168,6 +168,8 @@ parameters:
 
     main_iiif_version: 3
 
+    # Set to false if ResourceSpace does not provide the generateiiifimage field.
+    require_generateiiifimage: true
     cantaloupe_url: 'http://imagehub.vlaamsekunstcollectie.be:8182/iiif/3/'
     cantaloupe_curl_opts:
         CURLOPT_SSL_VERIFYHOST: false
