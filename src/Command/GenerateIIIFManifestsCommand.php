@@ -9,6 +9,7 @@ use App\Entity\ResourceData;
 use App\Entity\TmpIIIfManifest;
 use App\Entity\TmpIIIfManifestV2;
 use App\Entity\Transcription;
+use App\ResourceSpace\FieldUpdateLog;
 use App\ResourceSpace\ResourceSpace;
 use App\Utils\GenerateTranscriptionFromAlto;
 use Doctrine\ORM\EntityManagerInterface;
@@ -20,6 +21,7 @@ use stdClass;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
@@ -78,6 +80,7 @@ class GenerateIIIFManifestsCommand extends Command
         $this
             ->setName('app:generate-iiif-manifests')
             ->addArgument('rs_id', InputArgument::OPTIONAL, 'The ID (ref) of the resource in ResourceSpace for which we want to generate a IIIF manifest')
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Log ResourceSpace writes only. ImageHub manifests and exports are still updated.')
             ->setDescription('')
             ->setHelp('');
     }
@@ -125,7 +128,8 @@ class GenerateIIIFManifestsCommand extends Command
 
         $this->cantaloupeUrl = $this->parameterBag->get('cantaloupe_url');
 
-        $this->resourceSpace = new ResourceSpace($this->parameterBag);
+        $log = $input->getOption('dry-run') ? new FieldUpdateLog($this->projectDir, 'manifest', $output) : null;
+        $this->resourceSpace = new ResourceSpace($this->parameterBag, $log);
 
         $resourceSpaceId = $input->getArgument('rs_id');
         if(!empty($resourceSpaceId) && !preg_match('/^[0-9]+$/', $resourceSpaceId)) {
@@ -224,6 +228,7 @@ class GenerateIIIFManifestsCommand extends Command
             rename($this->projectDir . '/public/new_import.iiif_manifests.sqlite', $this->projectDir . '/public/import.iiif_manifests.sqlite');
         }
 
+        $log?->finish($output);
         return 0;
     }
 
@@ -777,7 +782,7 @@ class GenerateIIIFManifestsCommand extends Command
                         $this->storeManifestAndThumbnail('placeholder_manifest', $resourceId, $data['related_resources'], $manifestId, $thumbnail, $data['file_checksum'], $iiifSortNumber);
                     }
 
-                    $this->updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId);
+                    $this->updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId, $data['sourceinvnr']);
 
                     if($this->createTopLevelCollection && $data['recommended_for_publication']) {
                         // Update the LIDO data to include the manifest and thumbnail
@@ -1442,7 +1447,7 @@ class GenerateIIIFManifestsCommand extends Command
                         $this->storeManifestAndThumbnail('placeholder_manifest', $resourceId, $relatedResources, $manifestId, $thumbnail, $fileChecksum, $iiifSortNumber);
                     }
 
-                    $this->updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId);
+                    $this->updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId, $inventoryNumber);
 
                     if($this->createTopLevelCollection && $recommendedForPublication) {
                         // Update the LIDO data to include the manifest, thumbnail and file checksum
@@ -1457,16 +1462,19 @@ class GenerateIIIFManifestsCommand extends Command
         }
     }
 
-    private function updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId): void
+    private function updateResourceSpaceManifest($resourceId, $oldManifestId, $manifestId, $inventoryNumber): void
     {
-        if ($this->resourceSpace->readOnly || $this->resourceSpaceManifestField === '' || $oldManifestId === $manifestId) {
+        if (!$this->resourceSpace->shouldProcessFieldUpdates() || $this->resourceSpaceManifestField === '' || $oldManifestId === $manifestId) {
             return;
         }
 
-        $result = $this->resourceSpace->updateField($resourceId, $this->resourceSpaceManifestField, $manifestId);
+        $result = $this->resourceSpace->updateField($resourceId, $this->resourceSpaceManifestField, $manifestId, [
+            'sourceinvnr' => $inventoryNumber,
+            $this->resourceSpaceManifestField => $oldManifestId,
+        ]);
         if ($result !== 'true') {
             $this->logger->error('Error adding manifest URL to resource with id ' . $resourceId . ':' . PHP_EOL . $result);
-        } elseif ($this->verbose) {
+        } elseif ($this->verbose && !$this->resourceSpace->readOnly) {
             $this->logger->info('Added manifest URL to resource with id ' . $resourceId);
         }
     }

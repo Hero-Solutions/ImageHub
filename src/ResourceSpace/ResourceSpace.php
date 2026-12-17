@@ -14,13 +14,13 @@ class ResourceSpace
     private string $apiUsername;
     private string $apiKey;
 
-    public function __construct(ParameterBagInterface $parameterBag)
+    public function __construct(ParameterBagInterface $parameterBag, private readonly ?FieldUpdateLog $dryRun = null)
     {
         $readOnly = $parameterBag->has('resourcespace_read_only') ? $parameterBag->get('resourcespace_read_only') : false;
         if (!is_bool($readOnly)) {
             throw new \InvalidArgumentException('resourcespace_read_only must be a boolean.');
         }
-        $this->readOnly = $readOnly;
+        $this->readOnly = $readOnly || $dryRun !== null;
 
         // Make sure the API URL does not end with a '?' character
         $this->apiUrl = rtrim($parameterBag->get('resourcespace_api_url'), '?');
@@ -256,8 +256,58 @@ class ResourceSpace
         return json_decode($data, true);
     }
 
-    public function updateField($id, $key, $value): string|false
+    /** Return the exact update_field values, including intentional empty strings. */
+    public function metadataChanges(array $current, array $proposed): array
     {
+        $changes = [];
+        foreach ($proposed as $field => $value) {
+            $value = (string) $value;
+            $old = (string) ($current[$field] ?? '');
+            if ($field === 'datecreatedofartwork') {
+                // Date order matters. ResourceSpace accepts the slash on write.
+                [$value, $old] = str_replace([',', ' '], ['/', ''], [$value, $old]);
+                if ($value !== $old) {
+                    $changes[$field] = $value;
+                }
+            } elseif (!array_key_exists($field, $current) || !$this->sameMetadataValue($old, $value)) {
+                $changes[$field] = $value;
+            }
+        }
+        return $changes;
+    }
+
+    private function sameMetadataValue(string $old, string $value): bool
+    {
+        if (!str_contains($old, ',') && !str_contains($value, ',')) {
+            return strtolower($old) == strtolower($value);
+        }
+
+        // Keep the sync's order-independent comparison of comma-separated values.
+        $existing = array_unique(explode(',', $old));
+        $incoming = array_unique(explode(',', $value));
+        if (count($existing) !== count($incoming)) {
+            return false;
+        }
+        $existing = array_map(static fn ($part) => strtolower(trim($part)), $existing);
+        foreach ($incoming as $part) {
+            if (!in_array(strtolower(trim($part)), $existing)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public function shouldProcessFieldUpdates(): bool
+    {
+        return !$this->readOnly || $this->dryRun !== null;
+    }
+
+    public function updateField($id, $key, $value, array $current = []): string|false
+    {
+        if ($this->dryRun !== null) {
+            $this->dryRun->record($id, $key, (string) $value, $current);
+            return 'true';
+        }
         return $this->doApiCall('update_field', ['param1' => $id, 'param2' => $key, 'param3' => (string) $value]);
     }
 

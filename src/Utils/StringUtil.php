@@ -16,20 +16,26 @@ class StringUtil
 
     public static function getDateRange(string $earliestDate, string $latestDate): string
     {
-        return StringUtil::getFullDate($earliestDate, '01', '01') . ',' . StringUtil::getFullDate($latestDate,'12', '31');
+        $start = self::getFullDate($earliestDate, '01', '01');
+        $end = self::getFullDate($latestDate, '12', '31');
+
+        return $start !== '' && $end !== '' && $start <= $end ? $start . ',' . $end : '';
     }
 
     public static function getFullDate(string $date, string $monthAppend, string $dayAppend): string
     {
-        if(preg_match('/^[0-9]+-[0-9]+-[0-9]+$/', $date)) {
-            return $date;
-        } else if(preg_match('/^[0-9]+-[0-9]+$/', $date)) {
-            return $date . '-' . $dayAppend;
-        } else if(preg_match('/^[0-9]+$/', $date)) {
-            return $date . '-' . $monthAppend . '-' . $dayAppend;
-        } else {
+        if (!preg_match('/^(\d{1,4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/D', $date, $parts)) {
             return '';
         }
+
+        $year = (int) $parts[1];
+        $month = (int) ($parts[2] ?? $monthAppend);
+        $day = (int) ($parts[3] ?? $dayAppend);
+        if (isset($parts[2]) && !isset($parts[3]) && $dayAppend === '31') {
+            $day = (int) \DateTimeImmutable::createFromFormat('!Y-m', $date)->format('t');
+        }
+
+        return checkdate($month, $day, $year) ? sprintf('%04d-%02d-%02d', $year, $month, $day) : '';
     }
 
     public static function filterPhotographer(?string $name): ?string

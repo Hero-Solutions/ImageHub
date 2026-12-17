@@ -318,6 +318,21 @@ php /opt/imagehub/bin/console app:generate-iiif-manifests
 
 The Imagehub also provides the appropriate logging. Logs are stored in var/logs/.
 
+### Log ResourceSpace writes during a full sync
+
+Run both regular commands manually from the ImageHub directory with `--dry-run` on **each** command.
+
+```sh
+php bin/console app:datahub-to-resourcespace --dry-run --env=prod
+php bin/console app:generate-iiif-manifests --dry-run --env=prod
+```
+
+**Only ResourceSpace writes are simulated.** All reads, processing and ImageHub writes run as usual, including the Datahub harvest, local tables, published manifests and SQLite exports. Run these commands in sequence in place of a regular run. Avoid overlapping another sync. Leave `resourcespace_read_only` enabled during testing. With `--dry-run` the commands calculate and log the proposed writes even when that setting is enabled.
+
+Each command prints the number of proposed writes and a private log path under `var/`. The `resourcespace-datahub-*.jsonl` log covers metadata and credit lines. The `resourcespace-manifest-*.jsonl` log covers the configured manifest URL field for the main IIIF version, using the previous URL stored by the sync.
+
+Each line records one call to `update_field` with the resource ID, inventory number, original filename when available, source, field name, previous value and exact outgoing value. An outgoing empty string clears the field. An empty log means no field updates were requested. The logs can contain unpublished metadata. CSV and FTP imports are separate operations.
+
 
 ## Troubleshooting
 

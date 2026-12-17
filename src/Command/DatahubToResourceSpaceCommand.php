@@ -5,6 +5,7 @@ namespace App\Command;
 use App\Entity\DatahubData;
 use App\Entity\ImageDimensions;
 use App\Entity\ResourceData;
+use App\ResourceSpace\FieldUpdateLog;
 use App\ResourceSpace\ResourceSpace;
 use App\Utils\StringUtil;
 use Doctrine\ORM\EntityManagerInterface;
@@ -20,6 +21,7 @@ use SQLite3;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
@@ -63,6 +65,7 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
             ->setName('app:datahub-to-resourcespace')
             ->addArgument('rs_id', InputArgument::OPTIONAL, 'The ID (ref) of the resource in ResourceSpace that needs updating')
             ->addArgument('url', InputArgument::OPTIONAL, 'The URL of the Datahub')
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Log ResourceSpace writes only. ImageHub tables and exports are still updated.')
             ->setDescription('')
             ->setHelp('');
     }
@@ -177,7 +180,8 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
             }
         }
 
-        $this->resourceSpace = new ResourceSpace($this->parameterBag);
+        $log = $input->getOption('dry-run') ? new FieldUpdateLog($this->projectDir, 'datahub', $output) : null;
+        $this->resourceSpace = new ResourceSpace($this->parameterBag, $log);
 
         if($resourceSpaceId == null) {
             $this->cacheAllDatahubData();
@@ -566,6 +570,7 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
 
             $this->storeAllTranscriptionsInDb();
         }
+        $log?->finish($output);
         return 0;
     }
 
@@ -791,18 +796,14 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
                         }
                     }
 
-                    // Combine earliest and latest date into one
-                    if(array_key_exists('earliestdate', $datahubData)) {
-                        if(array_key_exists('latestdate', $datahubData)) {
-                            $datahubData['datecreatedofartwork'] = StringUtil::getDateRange($datahubData['earliestdate'], $datahubData['latestdate']);
-                            unset($datahubData['latestdate']);
-                        } else {
-                            $datahubData['datecreatedofartwork'] = StringUtil::getDateRange($datahubData['earliestdate'], $datahubData['earliestdate']);
+                    $earliest = $datahubData['earliestdate'] ?? null;
+                    $latest = $datahubData['latestdate'] ?? null;
+                    unset($datahubData['earliestdate'], $datahubData['latestdate']);
+                    if ($earliest !== null || $latest !== null) {
+                        $range = StringUtil::getDateRange($earliest ?? $latest, $latest ?? $earliest);
+                        if ($range !== '') {
+                            $datahubData['datecreatedofartwork'] = $range;
                         }
-                        unset($datahubData['earliestdate']);
-                    } else if(array_key_exists('latestdate', $datahubData)) {
-                        $datahubData['datecreatedofartwork'] = StringUtil::getDateRange($datahubData['latestdate'], $datahubData['latestdate']);
-                        unset($datahubData['latestdate']);
                     }
                     // Combine role and creator name
                     if(array_key_exists('roleofcreatorofartworkobje', $datahubData)) {
@@ -986,67 +987,24 @@ class DatahubToResourceSpaceCommand extends Command implements LoggerAwareInterf
 
     function updateResourceSpaceFields($resourceId, $rsData, $dhData): void
     {
-        if ($this->resourceSpace->readOnly) {
+        if (!$this->resourceSpace->shouldProcessFieldUpdates()) {
             return;
         }
 
         $updatedFields = 0;
-        foreach($dhData as $key => $value) {
-            $update = false;
-            if(!array_key_exists($key, $rsData)) {
-                if($this->verbose) {
-//                    echo 'Field ' . $key . ' does not exist, should be ' . $value . PHP_EOL;
-                    $this->logger->info('Field ' . $key . ' does not exist, should be ' . $value);
-                }
-                $update = true;
-            } else if(str_contains($rsData[$key], ',') || str_contains($value, ',')) {
-                //ResourceSpace uses commas as field delimiter, so we need to split them up to compare
-                $explodeVal = array_values(array_unique(explode(',', $value)));
-                $explodeRS = array_values(array_unique(explode(',', $rsData[$key])));
-                if(count($explodeRS) != count($explodeVal)) {
-                    $update = true;
-                } else {
-                    $count = count($explodeVal);
-                    for($i = 0; $i < $count; $i++) {
-                        $val = trim($explodeVal[$i]);
-                        $update = true;
-                        for ($j = 0; $j < $count; $j++) {
-                            if (strtolower($val) == strtolower(trim($explodeRS[$j]))) {
-                                $update = false;
-                                break;
-                            }
-                        }
-                        if ($update) {
-                            break;
-                        }
-                    }
-                }
-            } else if(strtolower($rsData[$key]) != strtolower($value)) {
-                $update = true;
+        foreach ($this->resourceSpace->metadataChanges($rsData, $dhData) as $key => $value) {
+            if ($this->verbose) {
+                $this->logger->info('Mismatching field ' . $key . '. Should be "' . $value . '", is "' . ($rsData[$key] ?? '') . '"');
             }
-            if($update) {
-                if($this->verbose) {
-//                        echo 'Mismatching field ' . $key . ', should be ' . $value . ', is ' . $oldData[$key] . PHP_EOL;
-                    $this->logger->info('Mismatching field ' . $key . '. Should be "' . $value . '", is "' . (array_key_exists($key, $rsData) ? $rsData[$key] : '') . '"');
-                }
-                //RS API 10.5+ requires date ranges separated by slash
-                if($key === 'datecreatedofartwork') {
-                    $value = str_replace(',', '/', $value);
-                }
-                $result = $this->resourceSpace->updateField($resourceId, $key, $value);
-                if($result !== 'true') {
-//                    echo 'Error updating field ' . $key . ' for resource id ' . $resourceId . ':' . PHP_EOL . $result . PHP_EOL;
-                    $this->logger->error('Error updating field ' . $key . ' for resource id ' . $resourceId . ': ' . $result . ' (data: ' . $key . '=' . $value . ')');
-                } else {
-                    $updatedFields++;
-                }
+            $result = $this->resourceSpace->updateField($resourceId, $key, $value, $rsData);
+            if ($result !== 'true') {
+                $this->logger->error('Error updating field ' . $key . ' for resource id ' . $resourceId . ': ' . $result . ' (data: ' . $key . '=' . $value . ')');
+            } else {
+                $updatedFields++;
             }
         }
-        if($this->verbose) {
-//            echo 'Updated ' . $updatedFields . ' fields for resource id ' . $resourceId . PHP_EOL;
-            if($updatedFields > 0) {
-                $this->logger->info('Updated ' . $updatedFields . ' fields for resource id ' . $resourceId);
-            }
+        if ($this->verbose && $updatedFields > 0 && !$this->resourceSpace->readOnly) {
+            $this->logger->info('Updated ' . $updatedFields . ' fields for resource id ' . $resourceId);
         }
     }
 
