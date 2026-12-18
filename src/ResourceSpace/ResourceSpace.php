@@ -64,10 +64,12 @@ class ResourceSpace
                     $suffix .= ' (CC0)';
                 } else if(strtolower(trim($copyright)) === 'public domain' || strtolower(trim($copyright)) === 'publiek domein') {
                     $suffix .= ' (' . $copyright . ')';
-                } else if(str_contains($copyright, 'SABAM')) {
-                    $prefix = $copyright . ' ' . $definition['sabam_suffix'] . ', ' . date('Y') . '. ';
                 } else {
-                    $prefix = $copyright . ', ' . date('Y') . '. ';
+                    $prefix = $copyright;
+                    if (str_contains($copyright, 'SABAM') && !empty($definition['sabam_suffix'])) {
+                        $prefix .= ' ' . $definition['sabam_suffix'];
+                    }
+                    $prefix .= str_ends_with($prefix, '.') ? ' ' : '. ';
                 }
             }
 

@@ -21,6 +21,7 @@ final class Endpoint
             <lido:lido xmlns:lido="urn:lido">
                 <lido:workID>INV-1</lido:workID>
                 <lido:title>Café "Oostende"&#10;Detail, links</lido:title>
+                <lido:copyright>© SABAM Belgium 2025, Studio Test</lido:copyright>
                 <lido:keywords>Blue,Red</lido:keywords>
                 <lido:medium>Oil</lido:medium>
                 <lido:notes>A &amp; B</lido:notes>
@@ -95,6 +96,7 @@ final class FixtureConnection extends Connection
 
 $definition = [];
 foreach (['workID' => 'id', 'title' => 'title', 'keywords' => 'keywords', 'medium' => 'medium',
+          'copyright' => 'copyrightnoticeofart',
           'notes' => 'newfield', 'start' => 'earliestdate', 'end' => 'latestdate'] as $xpath => $field) {
     $definition[] = compact('field', 'xpath');
 }
@@ -116,12 +118,14 @@ $params = [
     'iiif_required_statement' => ['value' => []], 'iiif_metadata_fields' => [],
     'credit_line' => ['nl' => [
         'field' => 'credit_nl', 'title_field' => 'title', 'invnr' => 'Inv.',
+        'sabam_suffix' => '',
         'photo' => 'Foto', 'photographer' => 'Fotograaf', 'suffix' => 'Museum',
     ]],
 ];
 $fields = [
     'sourceinvnr' => 'INV-1', 'originalfilename' => 'test.tif', 'title' => 'Old', 'usage' => 'public', 'publish' => '1',
     'creatorofartworkobje' => 'Former creator', 'datecreatedofartwork' => '1862-01-01/1862-12-31',
+    'copyrightnoticeofart' => '© SABAM Belgium 2025, Studio Test',
     'keywords' => 'red, BLUE', 'medium' => 'oil', 'manifest' => 'old-manifest',
 ];
 $db = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true, 'wrapperClass' => FixtureConnection::class]);
@@ -170,7 +174,7 @@ try {
             if (!$dryRun && !$readOnly) {
                 $expected = $writes;
                 check(count($writes) === 6 && in_array([42, 'creatorofartworkobje', ''], $writes, true)
-                    && in_array([42, 'credit_nl', "$title. Inv. INV-1. Museum"], $writes, true)
+                    && in_array([42, 'credit_nl', "© SABAM Belgium 2025, Studio Test. $title. Inv. INV-1. Museum"], $writes, true)
                     && in_array([42, 'datecreatedofartwork', '1862-01-01/1872-12-31'], $writes, true)
                     && in_array([42, 'manifest', "https://iiif.invalid/$version/42/manifest.json"], $writes, true),
                     'Incorrect normal writes: ' . json_encode($writes));
